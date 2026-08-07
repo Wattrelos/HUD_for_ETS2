@@ -1,0 +1,68 @@
+@startuml ProjectCars2_HUD_Sequence
+autonumber
+skinparam BoxPadding 10
+skinparam ParticipantPadding 10
+
+box "Rede Local / Dispositivos Externos" #LightBlue
+participant "Project CARS 2\n(PC / Console)" as Game
+participant "Servidor Relay UDP\n(Intermediário / Forwarder)" as Relay
+end box
+
+box "Smartphone Android (Seu App)" #LightYellow
+participant "ProjectCarsUDPReceiver\n(Network Thread - IO)" as Receiver
+participant "TelemetryPacketDecoder\n(Parser Binário)" as Decoder
+participant "MainActivity\n(State Flow / Watchdog)" as Main
+participant "Interface Gráfica\n(Jetpack Compose)" as UI
+end box
+
+== Inicialização ==
+Main -> Receiver: startListening() [porta 5606 via Coroutines]
+activate Receiver
+Receiver -> Receiver: Abre DatagramSocket(5606)
+Main -> Main: Inicia Watchdog Timer (Timeout 2.5s)
+
+== Loop de Telemetria (60Hz) ==
+alt Modo Direto (Sem Relay)
+    Game -> Receiver: Transmite Datagrama UDP Broadcast (5606)
+else Modo Relay (Com Servidor Intermediário)
+    Game -> Relay: Envia Telemetria UDP
+    activate Relay
+    Relay -> Receiver: Repassa/Redireciona Datagramas UDP (5606)
+    deactivate Relay
+end
+
+loop Durante a Corrida
+    Receiver -> Decoder: TelemetryPacketDecoder.decode(rawBytes)
+    activate Decoder
+    
+    Decoder -> Decoder: Identifica Formato (1367 bytes pCARS1 / 1347 bytes pCARS2)
+    Decoder -> Decoder: Decodifica Little-Endian (Speed, RPM, MaxRPM, Gear, Pedais)
+    Decoder --> Receiver: Retorna objeto TelemetryData
+    deactivate Decoder
+    
+    Receiver -> Main: Atualiza telemetryState.value
+    activate Main
+    Main -> Main: Reseta o tempo do Watchdog Timer
+    Main -> UI: Notifica alteração de Estado reativo
+    deactivate Main
+    
+    activate UI
+    UI -> UI: Renderiza Velocímetro Digital (Km/h / MPH)
+    UI -> UI: Renderiza Tacômetro Dinâmico de RPM e Gear
+    alt Modo Espelho Ativado (HUD)
+        UI -> UI: Aplica escala negativa: graphicsLayer(scaleX = -1f)
+        Note over UI: Renderiza tela invertida para reflexo no vidro (HUD)
+    end
+    deactivate UI
+end
+
+== Desconexão / Encerramento ==
+opt Parada de Telemetria (> 2.5s sem pacotes)
+    Main -> Main: Watchdog Timer expira
+    Main -> UI: Define isConnected = false ("AGUARDANDO GAME...")
+end
+
+Main -> Receiver: stopListening()
+Receiver -> Receiver: Fecha socket UDP
+deactivate Receiver
+@endum
