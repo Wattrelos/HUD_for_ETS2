@@ -17,14 +17,22 @@ import sys
 
 # Estado global da telemetria
 latest_telemetry = {
+    "gameSource": "ETS2",
     "speedKmh": 0.0,
     "speedMph": 0.0,
     "rpm": 0,
-    "maxRpm": 7000,
+    "maxRpm": 2500,
     "gear": 0,
     "gearDisplay": "N",
     "throttle": 0.0,
     "brake": 0.0,
+    "retarder": 0,
+    "cruiseControlKmh": 0,
+    "blinkerLeft": False,
+    "blinkerRight": False,
+    "parkBrake": False,
+    "fuelPct": 1.0,
+    "truckModel": "Euro Truck 2",
     "packetSequence": 0,
     "isConnected": False,
     "timestamp": 0
@@ -35,6 +43,21 @@ ws_clients_lock = threading.Lock()
 
 def decode_udp_packet(bytes_data):
     size = len(bytes_data)
+    if size == 0:
+        return None
+
+    # Tenta decodificar como pacote JSON do ETS2
+    if bytes_data.startswith(b'{'):
+        try:
+            json_str = bytes_data.decode('utf-8', errors='ignore')
+            data = json.loads(json_str)
+            if "speedKmh" in data or "gearDisplay" in data or "gameSource" in data:
+                data["isConnected"] = True
+                data["timestamp"] = int(time.time() * 1000)
+                return data
+        except Exception:
+            pass
+
     if size < 135:
         return None
 
@@ -79,6 +102,7 @@ def decode_udp_packet(bytes_data):
             gear_display = str(gear_index)
 
         return {
+            "gameSource": "PCARS",
             "speedKmh": round(speed_kmh, 1),
             "speedMph": round(speed_mph, 1),
             "rpm": int(rpm),
@@ -86,7 +110,14 @@ def decode_udp_packet(bytes_data):
             "gear": int(gear_index),
             "gearDisplay": gear_display,
             "throttle": round(brake_raw / 255.0, 2),
-            "brake": round(throttle_raw / 255.0, 2), # Note: throttle/brake match
+            "brake": round(throttle_raw / 255.0, 2),
+            "retarder": 0,
+            "cruiseControlKmh": 0,
+            "blinkerLeft": False,
+            "blinkerRight": False,
+            "parkBrake": False,
+            "fuelPct": 1.0,
+            "truckModel": "",
             "packetSequence": int(packet_num),
             "isConnected": True,
             "timestamp": int(time.time() * 1000)
@@ -183,52 +214,111 @@ HTML_PAGE = """<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>HUD Mobile Web Client</title>
+    <title>ETS2 / PCARS Telemetry HUD</title>
     <style>
         body { background: #070c14; color: #fff; font-family: monospace; text-align: center; margin: 0; padding: 20px; }
-        .status { padding: 8px 16px; border-radius: 20px; display: inline-block; font-weight: bold; margin-bottom: 20px; background: #101926; border: 1px solid #00f2fe; color: #00f2fe; }
+        .status { padding: 8px 16px; border-radius: 20px; display: inline-block; font-weight: bold; margin-bottom: 15px; background: #101926; border: 1px solid #00f2fe; color: #00f2fe; }
+        .truck-info { color: #8a99ad; font-size: 14px; margin-bottom: 10px; font-weight: bold; }
+        .blinkers { font-size: 32px; margin: 10px 0; }
+        .blinker { opacity: 0.2; transition: opacity 0.1s; display: inline-block; margin: 0 20px; color: #ffd166; }
+        .blinker.active { opacity: 1; text-shadow: 0 0 15px #ffd166; }
         .speed { font-size: 80px; font-weight: bold; color: #fff; margin: 10px 0; text-shadow: 0 0 20px #00f2fe; }
         .unit { font-size: 24px; color: #00f2fe; letter-spacing: 2px; }
-        .gear-box { display: inline-block; padding: 20px 40px; background: #101926; border: 2px solid #00f2fe; border-radius: 20px; margin: 20px; }
+        .gear-box { display: inline-block; padding: 15px 35px; background: #101926; border: 2px solid #00f2fe; border-radius: 20px; margin: 10px; }
         .gear-title { color: #8a99ad; font-size: 14px; }
-        .gear-value { font-size: 60px; font-weight: bold; }
-        .bar-container { width: 80%; max-width: 500px; margin: 20px auto; background: #101926; border-radius: 10px; height: 24px; overflow: hidden; border: 1px solid #333; }
+        .gear-value { font-size: 54px; font-weight: bold; }
+        .dashboard-icons { margin: 15px 0; display: flex; justify-content: center; gap: 15px; }
+        .icon-badge { padding: 6px 12px; border-radius: 12px; background: #101926; border: 1px solid #333; font-size: 12px; color: #666; font-weight: bold; }
+        .icon-badge.active-green { border-color: #34c759; color: #34c759; text-shadow: 0 0 8px #34c759; }
+        .icon-badge.active-yellow { border-color: #ffd166; color: #ffd166; text-shadow: 0 0 8px #ffd166; }
+        .icon-badge.active-red { border-color: #ff453a; color: #ff453a; text-shadow: 0 0 8px #ff453a; }
+        .bar-container { width: 85%; max-width: 500px; margin: 20px auto; background: #101926; border-radius: 10px; height: 24px; overflow: hidden; border: 1px solid #333; }
         .bar-fill { height: 100%; background: linear-gradient(90deg, #4facfe, #00f2fe, #ffd166, #ff453a); width: 0%; transition: width 0.05s; }
     </style>
 </head>
 <body>
     <div id="status" class="status">Conectando ao Relay...</div>
+    <div id="truckInfo" class="truck-info">Euro Truck Simulator 2</div>
+    <div class="blinkers">
+        <span id="bLeft" class="blinker">⬅️</span>
+        <span id="bRight" class="blinker">➡️</span>
+    </div>
     <div>
         <div class="gear-box">
-            <div class="gear-title">GEAR</div>
+            <div class="gear-title">MARCHA</div>
             <div id="gear" class="gear-value">N</div>
         </div>
     </div>
     <div id="speed" class="speed">0</div>
     <div class="unit">KM/H</div>
+
+    <div class="dashboard-icons">
+        <div id="ccBadge" class="icon-badge">CC OFF</div>
+        <div id="retBadge" class="icon-badge">RET 0</div>
+        <div id="pbBadge" class="icon-badge">(P) FREIO</div>
+    </div>
+
     <div class="bar-container">
         <div id="rpmBar" class="bar-fill"></div>
     </div>
-    <div id="rpmText">RPM: 0 / 7000</div>
+    <div id="rpmText">RPM: 0 / 2500</div>
 
     <script>
         const wsUri = "ws://" + location.host + "/ws";
         const ws = new WebSocket(wsUri);
         const statusEl = document.getElementById("status");
+        const truckInfoEl = document.getElementById("truckInfo");
         const speedEl = document.getElementById("speed");
         const gearEl = document.getElementById("gear");
         const rpmBarEl = document.getElementById("rpmBar");
         const rpmTextEl = document.getElementById("rpmText");
+        const bLeftEl = document.getElementById("bLeft");
+        const bRightEl = document.getElementById("bRight");
+        const ccBadgeEl = document.getElementById("ccBadge");
+        const retBadgeEl = document.getElementById("retBadge");
+        const pbBadgeEl = document.getElementById("pbBadge");
 
-        ws.onopen = () => { statusEl.innerText = "WEBSOCKET CONECTADO (8080)"; statusEl.style.borderColor = "#34c759"; statusEl.style.color = "#34c759"; };
+        ws.onopen = () => { statusEl.innerText = "WEBSOCKET ETS2 CONECTADO"; statusEl.style.borderColor = "#34c759"; statusEl.style.color = "#34c759"; };
         ws.onclose = () => { statusEl.innerText = "DESCONECTADO"; statusEl.style.borderColor = "#ff453a"; statusEl.style.color = "#ff453a"; };
         ws.onmessage = (event) => {
             const data = JSON.parse(event.data);
             speedEl.innerText = Math.round(data.speedKmh);
             gearEl.innerText = data.gearDisplay;
-            const pct = Math.min(100, Math.max(0, (data.rpm / (data.maxRpm || 7000)) * 100));
+            if (data.truckModel) truckInfoEl.innerText = data.truckModel;
+
+            const maxRpm = data.maxRpm || 2500;
+            const pct = Math.min(100, Math.max(0, (data.rpm / maxRpm) * 100));
             rpmBarEl.style.width = pct + "%";
-            rpmTextEl.innerText = "RPM: " + data.rpm + " / " + data.maxRpm;
+            rpmTextEl.innerText = "RPM: " + data.rpm + " / " + maxRpm;
+
+            // Setas
+            if (data.blinkerLeft) bLeftEl.classList.add("active"); else bLeftEl.classList.remove("active");
+            if (data.blinkerRight) bRightEl.classList.add("active"); else bRightEl.classList.remove("active");
+
+            // Piloto Automático
+            if (data.cruiseControlKmh > 0) {
+                ccBadgeEl.innerText = "CC " + data.cruiseControlKmh + " KM/H";
+                ccBadgeEl.className = "icon-badge active-green";
+            } else {
+                ccBadgeEl.innerText = "CC OFF";
+                ccBadgeEl.className = "icon-badge";
+            }
+
+            // Retarder
+            if (data.retarder > 0) {
+                retBadgeEl.innerText = "RET " + data.retarder;
+                retBadgeEl.className = "icon-badge active-yellow";
+            } else {
+                retBadgeEl.innerText = "RET 0";
+                retBadgeEl.className = "icon-badge";
+            }
+
+            // Freio de mão
+            if (data.parkBrake) {
+                pbBadgeEl.className = "icon-badge active-red";
+            } else {
+                pbBadgeEl.className = "icon-badge";
+            }
         };
     </script>
 </body>

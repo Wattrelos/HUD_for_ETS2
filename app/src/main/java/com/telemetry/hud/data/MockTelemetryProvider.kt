@@ -3,55 +3,63 @@ package com.telemetry.hud.data
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlin.math.sin
 
 /**
- * Provedor de telemetria simulada para demonstrar o HUD em ação sem a necessidade do jogo.
+ * Provedor de telemetria simulada para demonstrar o HUD do ETS2 em ação sem necessidade do jogo.
  */
 object MockTelemetryProvider {
 
     fun generateSimulationFlow(): Flow<TelemetryData> = flow {
         var currentSpeedKmh = 0f
         var currentGear = 1
-        var currentRpm = 1200
-        val maxRpm = 8500
-        val maxGear = 6
+        var currentRpm = 800
+        val maxRpm = 2500
+        val maxGear = 12
         var packetSeq = 0
+        var cruiseSpeed = 0
+        var blinkerTimer = 0
 
         while (true) {
             packetSeq++
-            
-            // Simula aceleração e trocas de marcha esportivas
-            currentRpm += 180
-            currentSpeedKmh += (currentGear * 1.8f)
+            blinkerTimer++
 
-            if (currentRpm >= maxRpm) {
+            // Simula aceleração e trocas de marcha típicas de caminhão diesel
+            currentRpm += 35
+            currentSpeedKmh += 0.5f
+
+            if (currentRpm >= 2050) {
                 if (currentGear < maxGear) {
                     currentGear++
-                    currentRpm = 4500 // Queda de RPM após troca de marcha
+                    currentRpm = 1100 // Caimento de rotação característico de diesel
                 } else {
-                    currentRpm = maxRpm - (sin(packetSeq * 0.5) * 200).toInt() // Limitador de giro
+                    currentRpm = 1450
+                    currentSpeedKmh = 85.0f
+                    cruiseSpeed = 85
                 }
             }
 
-            if (currentSpeedKmh > 290f) {
-                // Reinicia ciclo após alta velocidade
+            if (currentSpeedKmh > 90f) {
                 currentSpeedKmh = 0f
                 currentGear = 1
-                currentRpm = 1200
+                currentRpm = 800
+                cruiseSpeed = 0
             }
 
-            val gearDisplay = when (currentGear) {
-                0 -> "N"
+            val gearDisplay = when {
+                currentGear == 0 -> "N"
+                currentGear < 0 -> "R1"
                 else -> currentGear.toString()
             }
 
             val speedMph = currentSpeedKmh * 0.621371f
-            val throttleSim = (currentRpm / maxRpm.toFloat()).coerceIn(0.2f, 1.0f)
-            val brakeSim = if (currentRpm > 8000) 0.3f else 0.0f
+            val throttleSim = (currentRpm / maxRpm.toFloat()).coerceIn(0.2f, 0.9f)
+            val brakeSim = 0.0f
+            val isBlinkerLeft = (blinkerTimer % 40 in 0..19) && (currentGear in 3..4)
+            val isBlinkerRight = (blinkerTimer % 40 in 0..19) && (currentGear in 8..9)
 
             emit(
                 TelemetryData(
+                    gameSource = "ETS2",
                     speedKmh = currentSpeedKmh,
                     speedMph = speedMph,
                     rpm = currentRpm,
@@ -60,13 +68,21 @@ object MockTelemetryProvider {
                     gearDisplay = gearDisplay,
                     throttle = throttleSim,
                     brake = brakeSim,
+                    retarderLevel = if (currentSpeedKmh > 80f && currentRpm < 1200) 2 else 0,
+                    cruiseControlKmh = cruiseSpeed,
+                    blinkerLeft = isBlinkerLeft,
+                    blinkerRight = isBlinkerRight,
+                    parkBrake = (currentSpeedKmh == 0f),
+                    fuelPct = 0.85f,
+                    truckModel = "Scania S 730 V8",
                     packetSequence = packetSeq,
                     isConnected = true,
                     isSimulation = true
                 )
             )
 
-            delay(16) // Aproximadamente 60Hz (como no pCARS2)
+            delay(30) // ~33 FPS
         }
     }
 }
+

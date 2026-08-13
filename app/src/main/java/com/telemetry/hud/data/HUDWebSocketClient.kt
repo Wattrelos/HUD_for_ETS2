@@ -57,14 +57,22 @@ class HUDWebSocketClient(
                 try {
                     val json = JSONObject(text)
                     val telemetry = TelemetryData(
+                        gameSource = json.optString("gameSource", "ETS2"),
                         speedKmh = json.optDouble("speedKmh", 0.0).toFloat(),
                         speedMph = json.optDouble("speedMph", 0.0).toFloat(),
                         rpm = json.optInt("rpm", 0),
-                        maxRpm = json.optInt("maxRpm", 7000),
+                        maxRpm = json.optInt("maxRpm", 2500),
                         gear = json.optInt("gear", 0),
                         gearDisplay = json.optString("gearDisplay", "N"),
                         throttle = json.optDouble("throttle", 0.0).toFloat(),
                         brake = json.optDouble("brake", 0.0).toFloat(),
+                        retarderLevel = json.optInt("retarder", json.optInt("retarderLevel", 0)),
+                        cruiseControlKmh = json.optInt("cruiseControlKmh", 0),
+                        blinkerLeft = json.optBoolean("blinkerLeft", false),
+                        blinkerRight = json.optBoolean("blinkerRight", false),
+                        parkBrake = json.optBoolean("parkBrake", false),
+                        fuelPct = json.optDouble("fuelPct", 1.0).toFloat(),
+                        truckModel = json.optString("truckModel", "Euro Truck 2"),
                         packetSequence = json.optInt("packetSequence", 0),
                         isConnected = json.optBoolean("isConnected", true),
                         isSimulation = false

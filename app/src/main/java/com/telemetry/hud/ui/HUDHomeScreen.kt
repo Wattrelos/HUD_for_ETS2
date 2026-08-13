@@ -300,77 +300,175 @@ private fun HUDMainDisplay(
     telemetryData: TelemetryData,
     isUseMph: Boolean
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        // Marcha Atual (Gear Display)
-        Box(
-            contentAlignment = Alignment.Center,
+        // Modelo do Caminhão / Jogo
+        if (telemetryData.truckModel.isNotEmpty()) {
+            Text(
+                text = telemetryData.truckModel.uppercase(),
+                color = TextMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 2.sp,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
+
+        // Setas do Caminhão (Left / Right Blinkers)
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .size(110.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            NeonBlue.copy(alpha = 0.2f),
-                            CardBg
+                .fillMaxWidth(0.85f)
+                .padding(vertical = 4.dp)
+        ) {
+            val blinkerLeftColor = if (telemetryData.blinkerLeft) NeonYellow else TextMuted.copy(alpha = 0.2f)
+            val blinkerRightColor = if (telemetryData.blinkerRight) NeonYellow else TextMuted.copy(alpha = 0.2f)
+
+            Text(
+                text = "⬅",
+                color = blinkerLeftColor,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.shadow(if (telemetryData.blinkerLeft) 12.dp else 0.dp, ambientColor = NeonYellow, spotColor = NeonYellow)
+            )
+
+            // Indicadores de Painel (CC, Retarder, Freio de Mão, Combustível)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // CC (Piloto Automático)
+                if (telemetryData.cruiseControlKmh > 0) {
+                    BadgeIndicator(
+                        label = "CC ${telemetryData.cruiseControlKmh}",
+                        color = NeonGreen
+                    )
+                }
+
+                // Retarder
+                if (telemetryData.retarderLevel > 0) {
+                    BadgeIndicator(
+                        label = "RET ${telemetryData.retarderLevel}",
+                        color = NeonYellow
+                    )
+                }
+
+                // Freio de Estacionamento
+                if (telemetryData.parkBrake) {
+                    BadgeIndicator(
+                        label = "(P) FREIO",
+                        color = NeonRed
+                    )
+                }
+
+                // Combustível
+                BadgeIndicator(
+                    label = "⛽ ${(telemetryData.fuelPct * 100).toInt()}%",
+                    color = NeonCyan
+                )
+            }
+
+            Text(
+                text = "➔",
+                color = blinkerRightColor,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.shadow(if (telemetryData.blinkerRight) 12.dp else 0.dp, ambientColor = NeonYellow, spotColor = NeonYellow)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Marcha Atual (Gear Display)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(110.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                NeonBlue.copy(alpha = 0.2f),
+                                CardBg
+                            )
                         )
                     )
-                )
-                .border(2.dp, NeonCyan.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    .border(2.dp, NeonCyan.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "MARCHA",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = telemetryData.gearDisplay,
+                        color = when {
+                            telemetryData.gearDisplay.startsWith("R") -> NeonRed
+                            telemetryData.gearDisplay == "N" -> NeonYellow
+                            else -> Color.White
+                        },
+                        fontSize = if (telemetryData.gearDisplay.length > 2) 36.sp else 52.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            // Velocímetro Digital Principal
+            val speedValue = if (isUseMph) telemetryData.speedMph else telemetryData.speedKmh
+            val speedUnit = if (isUseMph) "MPH" else "KM/H"
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) {
                 Text(
-                    text = "GEAR",
-                    color = TextMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
-                Text(
-                    text = telemetryData.gearDisplay,
-                    color = when (telemetryData.gearDisplay) {
-                        "R" -> NeonRed
-                        "N" -> NeonYellow
-                        else -> Color.White
-                    },
-                    fontSize = 54.sp,
+                    text = String.format("%.0f", speedValue),
+                    color = Color.White,
+                    fontSize = 92.sp,
                     fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = (-2).sp,
+                    modifier = Modifier.shadow(16.dp, ambientColor = NeonCyan, spotColor = NeonCyan)
+                )
+                Text(
+                    text = speedUnit,
+                    color = NeonCyan,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 4.sp
                 )
             }
         }
+    }
+}
 
-        // Velocímetro Digital Principal
-        val speedValue = if (isUseMph) telemetryData.speedMph else telemetryData.speedKmh
-        val speedUnit = if (isUseMph) "MPH" else "KM/H"
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        ) {
-            Text(
-                text = String.format("%.0f", speedValue),
-                color = Color.White,
-                fontSize = 96.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = (-2).sp,
-                modifier = Modifier.shadow(16.dp, ambientColor = NeonCyan, spotColor = NeonCyan)
-            )
-            Text(
-                text = speedUnit,
-                color = NeonCyan,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 4.sp
-            )
-        }
+@Composable
+private fun BadgeIndicator(label: String, color: Color) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(DarkBg)
+            .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = label,
+            color = color,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
     }
 }
 
